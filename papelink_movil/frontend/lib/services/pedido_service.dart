@@ -4,11 +4,12 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 import '../models/pedido.dart';
+import '../models/producto.dart';
 import 'session_service.dart';
 
 class PedidoException implements Exception {
   final String mensaje;
-  final bool sesionExpirada; // true si hay que volver a iniciar sesión
+  final bool sesionExpirada;
 
   const PedidoException(this.mensaje, {this.sesionExpirada = false});
 
@@ -17,6 +18,30 @@ class PedidoException implements Exception {
 }
 
 class PedidoService {
+  // POST /pedidos -> crea un apartado con los artículos del carrito
+  static Future<Pedido> crearPedido(List<ItemCarrito> items) async {
+    final payload = {
+      'items': items
+          .map(
+            (item) => {
+              'producto_id': int.tryParse(item.producto.id) ?? item.producto.id,
+              'cantidad': item.cantidad,
+              'precio_unitario': item.producto.precio,
+            },
+          )
+          .toList(),
+    };
+
+    final data = await _enviar('POST', '/pedidos', body: payload);
+    if (data is Map<String, dynamic>) {
+      final pedidoJson = data['pedido'] is Map<String, dynamic>
+          ? data['pedido'] as Map<String, dynamic>
+          : data;
+      return Pedido.fromJson(pedidoJson);
+    }
+    throw const PedidoException('El servidor devolvió un formato inesperado.');
+  }
+
   // GET /pedidos/mis -> los apartados del cliente con sesión iniciada
   static Future<List<Pedido>> listarMisPedidos() async {
     final data = await _enviar('GET', '/pedidos/mis');
@@ -40,11 +65,15 @@ class PedidoService {
     await _enviar('PATCH', '/pedidos/$id/cancelar');
   }
 
-  static Future<dynamic> _enviar(String metodo, String ruta) async {
+  static Future<dynamic> _enviar(
+    String metodo,
+    String ruta, {
+    Map<String, dynamic>? body,
+  }) async {
     final token = await SessionService.obtenerToken();
     if (token == null || token.isEmpty) {
       throw const PedidoException(
-        'Inicia sesión para ver tus pedidos.',
+        'Inicia sesión para realizar pedidos.',
         sesionExpirada: true,
       );
     }
@@ -52,12 +81,17 @@ class PedidoService {
     final uri = Uri.parse('${ApiConfig.baseUrl}$ruta');
     final headers = {
       'Accept': 'application/json',
+      'Content-Type': 'application/json',
       'Authorization': 'Bearer $token',
     };
 
     try {
       final http.Response response;
-      if (metodo == 'PATCH') {
+      if (metodo == 'POST') {
+        response = await http
+            .post(uri, headers: headers, body: jsonEncode(body ?? {}))
+            .timeout(ApiConfig.timeout);
+      } else if (metodo == 'PATCH') {
         response =
             await http.patch(uri, headers: headers).timeout(ApiConfig.timeout);
       } else {
@@ -65,13 +99,15 @@ class PedidoService {
             await http.get(uri, headers: headers).timeout(ApiConfig.timeout);
       }
 
-      final dynamic body =
+      final dynamic responseBody =
           response.body.isNotEmpty ? jsonDecode(response.body) : null;
 
-      if (response.statusCode >= 200 && response.statusCode < 300) return body;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return responseBody;
+      }
 
-      final mensajeBackend = body is Map<String, dynamic>
-          ? (body['message'] ?? body['error'])?.toString()
+      final mensajeBackend = responseBody is Map<String, dynamic>
+          ? (responseBody['message'] ?? responseBody['error'])?.toString()
           : null;
 
       if (response.statusCode == 401) {

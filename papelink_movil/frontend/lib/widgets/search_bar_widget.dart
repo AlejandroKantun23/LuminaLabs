@@ -27,7 +27,7 @@ class SearchBarWidget extends StatelessWidget {
         onChanged: onChanged,
         decoration: const InputDecoration(
           icon: Icon(Icons.search, color: Colors.grey),
-          hintText: 'Buscar por nombre o SKU...',
+          hintText: 'Buscar por nombre de artículo',
           hintStyle: TextStyle(color: Colors.grey, fontSize: 14),
           border: InputBorder.none,
         ),

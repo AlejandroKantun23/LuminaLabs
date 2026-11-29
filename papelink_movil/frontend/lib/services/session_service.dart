@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../models/usuario.dart';
+import 'carrito_service.dart';
 
 class SessionService {
   static const _storage = FlutterSecureStorage();
@@ -17,6 +18,7 @@ class SessionService {
       key: _keyUsuario,
       value: jsonEncode(usuario.toJson()),
     );
+    await CarritoService.instance.recargar();
   }
 
   static Future<String?> obtenerToken() async {
@@ -37,5 +39,6 @@ class SessionService {
   static Future<void> cerrarSesion() async {
     await _storage.delete(key: _keyToken);
     await _storage.delete(key: _keyUsuario);
+    CarritoService.instance.reiniciar();
   }
 }

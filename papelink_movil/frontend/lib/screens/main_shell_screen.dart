@@ -17,6 +17,7 @@ class MainShellScreen extends StatefulWidget {
 
 class _MainShellScreenState extends State<MainShellScreen> {
   late int _currentIndex;
+  final GlobalKey<HomeScreenState> _homeKey = GlobalKey<HomeScreenState>();
   final GlobalKey<PedidosScreenState> _pedidosKey = GlobalKey<PedidosScreenState>();
 
   @override
@@ -25,15 +26,23 @@ class _MainShellScreenState extends State<MainShellScreen> {
     _currentIndex = widget.initialIndex;
   }
 
+  void _alCrearPedido() {
+    _homeKey.currentState?.cargarProductos();
+    _pedidosKey.currentState?.recargar();
+    setState(() {
+      _currentIndex = 2; // cambia directo a la pestaña Pedidos
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-  final List<Widget> pages = [
-  const HomeScreen(),
-  const CartScreen(),
-  PedidosScreen(key: _pedidosKey),
-  const ProfileScreen(),
-  const SettingsScreen(),
-];
+    final List<Widget> pages = [
+      HomeScreen(key: _homeKey),
+      CartScreen(onPedidoCreado: _alCrearPedido),
+      PedidosScreen(key: _pedidosKey),
+      const ProfileScreen(),
+      const SettingsScreen(),
+    ];
 
     return Scaffold(
       backgroundColor: const Color(0xFFF6F8FA),
@@ -47,7 +56,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
           setState(() {
             _currentIndex = index;
           });
-          // al entrar a Pedidos se vuelven a pedir al servidor
+          // Refresca stock al volver a Inicio o lista al entrar a Pedidos
+          if (index == 0) _homeKey.currentState?.cargarProductos();
           if (index == 2) _pedidosKey.currentState?.recargar();
         },
       ),

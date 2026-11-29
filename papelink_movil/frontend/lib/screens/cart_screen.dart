@@ -1,22 +1,102 @@
 import 'package:flutter/material.dart';
-import 'package:frontend/models/producto.dart';
+import 'package:frontend/models/pedido.dart';
 import 'package:frontend/services/carrito_service.dart';
+import 'package:frontend/services/pedido_service.dart';
+import 'package:frontend/widgets/cart_item_card.dart';
+import 'package:frontend/widgets/cart_summary_sheet.dart';
 import 'package:frontend/widgets/home_header.dart';
+import 'login_screen.dart';
 
 class CartScreen extends StatefulWidget {
-  const CartScreen({super.key});
+  const CartScreen({super.key, this.onPedidoCreado});
+
+  final VoidCallback? onPedidoCreado;
 
   @override
   State<CartScreen> createState() => _CartScreenState();
 }
 
 class _CartScreenState extends State<CartScreen> {
+  bool _enviando = false;
+
+  Future<void> _apartarPedido() async {
+    final carrito = CarritoService.instance;
+    final items = carrito.items;
+    if (items.isEmpty || _enviando) return;
+
+    setState(() => _enviando = true);
+    try {
+      final pedido = await PedidoService.crearPedido(items);
+      await carrito.vaciar();
+      if (!mounted) return;
+
+      await _mostrarConfirmacion(pedido);
+      widget.onPedidoCreado?.call();
+    } on PedidoException catch (e) {
+      if (!mounted) return;
+      if (e.sesionExpirada) {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+          (_) => false,
+        );
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.mensaje)),
+      );
+    } finally {
+      if (mounted) setState(() => _enviando = false);
+    }
+  }
+
+  Future<void> _mostrarConfirmacion(Pedido pedido) {
+    final folioTexto = pedido.folio.isNotEmpty ? pedido.folio : '#${pedido.id}';
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.check_circle, color: Color(0xFF1E7E34), size: 28),
+            SizedBox(width: 10),
+            Text('¡Pedido apartado!', style: TextStyle(fontSize: 18)),
+          ],
+        ),
+        content: Text(
+          'Tu apartado $folioTexto se registró correctamente. '
+          'Ya puedes verlo en la pestaña Pedidos para recogerlo en tienda.',
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF0088CC),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Entendido'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _runCartAction(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo guardar el carrito: $error')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final carrito = CarritoService.instance;
     return Scaffold(
       backgroundColor: const Color(0xFFF6F8FA),
-      appBar: HomeHeader(),
+      appBar: const HomeHeader(),
       body: AnimatedBuilder(
         animation: carrito,
         builder: (context, _) {
@@ -30,7 +110,7 @@ class _CartScreenState extends State<CartScreen> {
               ListView(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 260),
                 children: [
-                  _buildCartHeader(carrito.totalArticulos),
+                  _buildHeader(carrito.totalArticulos),
                   const SizedBox(height: 16),
                   if (items.isEmpty)
                     const Padding(
@@ -40,18 +120,35 @@ class _CartScreenState extends State<CartScreen> {
                       ),
                     )
                   else
-                    ...items.map((item) => _buildCartCard(item, carrito)),
+                    ...items.map(
+                      (item) => CartItemCard(
+                        item: item,
+                        puedeIncrementar: carrito.puedeAgregar(item.producto),
+                        onIncrementar: () => _runCartAction(
+                          () => carrito.incrementar(item.producto.id),
+                        ),
+                        onDecrementar: () => _runCartAction(
+                          () => carrito.decrementar(item.producto.id),
+                        ),
+                        onEliminar: () => _runCartAction(
+                          () => carrito.quitar(item.producto.id),
+                        ),
+                      ),
+                    ),
                 ],
               ),
               Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
-                child: _buildSummaryBottomSheet(
+                child: CartSummarySheet(
                   totalPieces: carrito.totalPiezas,
                   subtotal: subtotal,
                   iva: iva,
                   total: total,
+                  habilitado: items.isNotEmpty,
+                  enviando: _enviando,
+                  onApartar: _apartarPedido,
                 ),
               ),
             ],
@@ -61,14 +158,14 @@ class _CartScreenState extends State<CartScreen> {
     );
   }
 
-  Widget _buildCartHeader(int itemCount) {
+  Widget _buildHeader(int itemCount) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Column(
+        const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: const [
+          children: [
             Text(
               'Carrito de compras',
               style: TextStyle(
@@ -79,7 +176,7 @@ class _CartScreenState extends State<CartScreen> {
             ),
             SizedBox(height: 4),
             Text(
-              'Venta en curso #POS-4892',
+              'Apartado para recoger en tienda',
               style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
             ),
           ],
@@ -100,354 +197,6 @@ class _CartScreenState extends State<CartScreen> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildCartCard(ItemCarrito item, CarritoService carrito) {
-    final product = item.producto;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Icono del producto
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0F9FF),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  product.icono,
-                  color: const Color(0xFF0284C7),
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Información del producto
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      product.nombre,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF1E293B),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: product.stockBajo
-                                ? Colors.amber[700]
-                                : const Color(0xFF10B981),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          product.textoDisponibilidad,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: product.stockBajo
-                                ? Colors.amber[800]
-                                : const Color(0xFF059669),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const Text(
-                          '  •  ',
-                          style: TextStyle(color: Color(0xFF94A3B8)),
-                        ),
-                        Text(
-                          '\$${product.precio.toStringAsFixed(2)} ${product.unidad}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              // Botón de eliminar
-              IconButton(
-                icon: const Icon(
-                  Icons.delete_outline,
-                  color: Color(0xFFCBD5E1),
-                  size: 20,
-                ),
-                onPressed: () =>
-                    _runCartAction(() => carrito.quitar(product.id)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          // Subtotal y Contadores (+ -)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              RichText(
-                text: TextSpan(
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: Color(0xFF64748B),
-                  ),
-                  children: [
-                    const TextSpan(text: 'Total parcial: '),
-                    TextSpan(
-                      text: '\$${item.total.toStringAsFixed(2)}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF0F172A),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              // Botones de incremento/decremento
-              Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: [
-                    _buildCounterButton(
-                      icon: Icons.remove,
-                      color: Colors.white,
-                      textColor: const Color(0xFF64748B),
-                      onTap: () =>
-                          _runCartAction(() => carrito.decrementar(product.id)),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(
-                        '${item.cantidad}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                          color: Color(0xFF1E293B),
-                        ),
-                      ),
-                    ),
-                    _buildCounterButton(
-                      icon: Icons.add,
-                      color: carrito.puedeAgregar(product)
-                          ? const Color(0xFF0088CC)
-                          : Colors.grey.shade300,
-                      textColor: carrito.puedeAgregar(product)
-                          ? Colors.white
-                          : Colors.grey.shade600,
-                      onTap: carrito.puedeAgregar(product)
-                          ? () => _runCartAction(
-                              () => carrito.incrementar(product.id),
-                            )
-                          : () {},
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _runCartAction(Future<void> Function() action) async {
-    try {
-      await action();
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo guardar el carrito: $error')),
-      );
-    }
-  }
-
-  Widget _buildCounterButton({
-    required IconData icon,
-    required Color color,
-    required Color textColor,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        width: 32,
-        height: 32,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: color == Colors.white
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 4,
-                  ),
-                ]
-              : null,
-        ),
-        child: Icon(icon, size: 16, color: textColor),
-      ),
-    );
-  }
-
-  // --- PANEL INFERIOR / RESUMEN DE COMPRA ---
-  Widget _buildSummaryBottomSheet({
-    required int totalPieces,
-    required double subtotal,
-    required double iva,
-    required double total,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 16,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Indicador superior del BottomSheet
-          Container(
-            width: 36,
-            height: 4,
-            margin: const EdgeInsets.only(bottom: 16),
-            decoration: BoxDecoration(
-              color: const Color(0xFFE2E8F0),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          // Subtotal
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Subtotal ($totalPieces piezas)',
-                style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
-              ),
-              Text(
-                '\$${subtotal.toStringAsFixed(2)} MXN',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF334155),
-                  fontSize: 13,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          // IVA
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'IVA incluido (16%)',
-                style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-              ),
-              Text(
-                '\$${iva.toStringAsFixed(2)} MXN',
-                style: const TextStyle(color: Color(0xFF64748B), fontSize: 12),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          // Total
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              const Text(
-                'Total',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF0F172A),
-                ),
-              ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    '\$${total.toStringAsFixed(2)}',
-                    style: const TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFF0F172A),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  const Text(
-                    'MXN',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF0284C7),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          // Botón Principal: Apartar pedido
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: ElevatedButton.icon(
-              onPressed: () {},
-              icon: const Icon(Icons.archive_outlined, size: 20),
-              label: const Text(
-                'Apartar pedido',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0088CC),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
-      ),
     );
   }
 }

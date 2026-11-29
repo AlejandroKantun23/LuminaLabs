@@ -11,10 +11,10 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  State<HomeScreen> createState() => HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class HomeScreenState extends State<HomeScreen> {
   List<Producto> _productos = [];
   bool _cargando = true;
   String? _error;
@@ -25,10 +25,10 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _cargarProductos();
+    cargarProductos();
   }
 
-  Future<void> _cargarProductos() async {
+  Future<void> cargarProductos() async {
     if (!mounted) return;
     setState(() {
       _error = null;
@@ -78,7 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: _cargarProductos,
+          onRefresh: cargarProductos,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.symmetric(
@@ -150,7 +150,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(height: 10),
                         OutlinedButton(
-                          onPressed: _cargarProductos,
+                          onPressed: cargarProductos,
                           child: const Text('Reintentar'),
                         ),
                       ],
