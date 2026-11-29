@@ -19,6 +19,9 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _cargando = true;
   String? _error;
 
+  int? _categoriaSeleccionada;
+  String _busqueda = '';
+
   @override
   void initState() {
     super.initState();
@@ -48,8 +51,30 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  List<Producto> get _productosFiltrados {
+    final query = _busqueda.trim().toLowerCase();
+
+    return _productos.where((producto) {
+      final coincideCategoria = _categoriaSeleccionada == null ||
+          producto.categoriaId == _categoriaSeleccionada;
+
+      final coincideBusqueda = query.isEmpty ||
+          producto.nombre.toLowerCase().contains(query) ||
+          (producto.sku?.toLowerCase().contains(query) ?? false);
+
+      return coincideCategoria && coincideBusqueda;
+    }).toList();
+  }
+
+  String get _tituloSeccion {
+    if (_categoriaSeleccionada == null) return 'Artículos Destacados';
+    return Producto.categorias[_categoriaSeleccionada] ?? 'Artículos';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final filtrados = _productosFiltrados;
+
     return Scaffold(
       body: SafeArea(
         child: RefreshIndicator(
@@ -67,23 +92,33 @@ class _HomeScreenState extends State<HomeScreen> {
                   preferredSize: Size.fromHeight(100),
                   child: HomeHeader(),
                 ),
-                const SearchBarWidget(),
+                SearchBarWidget(
+                  onChanged: (valor) {
+                    setState(() => _busqueda = valor);
+                  },
+                ),
                 const SizedBox(height: 16),
-                const CategoryChips(),
+                CategoryChips(
+                  productos: _productos,
+                  categoriaSeleccionada: _categoriaSeleccionada,
+                  onCategoriaChanged: (nuevaCategoria) {
+                    setState(() => _categoriaSeleccionada = nuevaCategoria);
+                  },
+                ),
                 const SizedBox(height: 20),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Artículos Destacados',
-                      style: TextStyle(
+                    Text(
+                      _tituloSeccion,
+                      style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF1E293B),
                       ),
                     ),
                     Text(
-                      '${_productos.length} artículos',
+                      '${filtrados.length} artículos',
                       style: const TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                   ],
@@ -131,8 +166,18 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   )
+                else if (filtrados.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 40),
+                    child: Center(
+                      child: Text(
+                        'No hay artículos que coincidan con este filtro.',
+                        style: TextStyle(color: Color(0xFF64748B)),
+                      ),
+                    ),
+                  )
                 else
-                  ProductGrid(productos: _productos),
+                  ProductGrid(productos: filtrados),
               ],
             ),
           ),

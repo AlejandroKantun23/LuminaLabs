@@ -55,6 +55,8 @@ class CarritoService extends ChangeNotifier {
         ItemCarrito(producto: product, cantidad: _cantidades[product.id]!),
   ];
 
+  int cantidadDe(String productId) => _cantidades[productId] ?? 0;
+
   int get totalArticulos => _cantidades.length;
   int get totalPiezas =>
       _cantidades.values.fold(0, (sum, quantity) => sum + quantity);
@@ -64,7 +66,7 @@ class CarritoService extends ChangeNotifier {
       producto.disponible && (_cantidades[producto.id] ?? 0) < producto.stock;
 
   Future<bool> agregar(Producto producto) async {
-    _ensureLoaded();
+    await cargar();
     if (!puedeAgregar(producto)) return false;
 
     _cantidades[producto.id] = (_cantidades[producto.id] ?? 0) + 1;
@@ -74,7 +76,7 @@ class CarritoService extends ChangeNotifier {
   }
 
   Future<void> incrementar(String productId) async {
-    _ensureLoaded();
+    await cargar();
     final product = Producto.buscarPorId(productId);
     if (product == null || !puedeAgregar(product)) return;
 
@@ -84,7 +86,7 @@ class CarritoService extends ChangeNotifier {
   }
 
   Future<void> decrementar(String productId) async {
-    _ensureLoaded();
+    await cargar();
     final quantity = _cantidades[productId];
     if (quantity == null || quantity <= 1) return;
 
@@ -94,7 +96,7 @@ class CarritoService extends ChangeNotifier {
   }
 
   Future<void> quitar(String productId) async {
-    _ensureLoaded();
+    await cargar();
     if (_cantidades.remove(productId) == null) return;
 
     notifyListeners();
@@ -116,11 +118,5 @@ class CarritoService extends ChangeNotifier {
     });
     _pendingSave = write.catchError((Object _) {});
     return write;
-  }
-
-  void _ensureLoaded() {
-    if (_preferences == null) {
-      throw StateError('El carrito local aún no se ha cargado.');
-    }
   }
 }

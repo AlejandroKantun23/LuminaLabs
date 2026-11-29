@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
 
 class SearchBarWidget extends StatelessWidget {
-  const SearchBarWidget({super.key});
+  const SearchBarWidget({
+    super.key,
+    this.onChanged,
+  });
+
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -12,17 +17,18 @@ class SearchBarWidget extends StatelessWidget {
         borderRadius: BorderRadius.circular(30),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withValues(alpha: 0.03),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
         ],
       ),
       child: TextField(
-        decoration: InputDecoration(
-          icon: const Icon(Icons.search, color: Colors.grey),
+        onChanged: onChanged,
+        decoration: const InputDecoration(
+          icon: Icon(Icons.search, color: Colors.grey),
           hintText: 'Buscar por nombre o SKU...',
-          hintStyle: const TextStyle(color: Colors.grey, fontSize: 14),
+          hintStyle: TextStyle(color: Colors.grey, fontSize: 14),
           border: InputBorder.none,
         ),
       ),

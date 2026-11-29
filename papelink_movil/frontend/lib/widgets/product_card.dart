@@ -4,12 +4,14 @@ import 'package:frontend/models/producto.dart';
 class ProductCard extends StatelessWidget {
   final Producto product;
   final bool canAdd;
+  final int cantidadEnCarrito;
   final VoidCallback onAdd;
 
   const ProductCard({
     super.key,
     required this.product,
     required this.canAdd,
+    this.cantidadEnCarrito = 0,
     required this.onAdd,
   });
 
@@ -31,17 +33,44 @@ class ProductCard extends StatelessWidget {
       child: Column(
         children: [
           Expanded(
-            child: Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: const Color(0xFFF0F6FF),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                product.icono,
-                size: 48,
-                color: const Color(0xFF0088CC),
-              ),
+            child: Stack(
+              children: [
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF0F6FF),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    product.icono,
+                    size: 48,
+                    color: const Color(0xFF0088CC),
+                  ),
+                ),
+                if (cantidadEnCarrito > 0)
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0088CC),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '$cantidadEnCarrito en carrito',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           const SizedBox(height: 8),
@@ -59,8 +88,8 @@ class ProductCard extends StatelessWidget {
               color: !product.disponible
                   ? const Color(0xFFFFEBEB)
                   : (product.stockBajo
-                        ? const Color(0xFFFFF3E0)
-                        : const Color(0xFFE6F4EA)),
+                      ? const Color(0xFFFFF3E0)
+                      : const Color(0xFFE6F4EA)),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
@@ -71,8 +100,8 @@ class ProductCard extends StatelessWidget {
                 color: !product.disponible
                     ? Colors.red
                     : (product.stockBajo
-                          ? Colors.orange.shade800
-                          : const Color(0xFF1E7E34)),
+                        ? Colors.orange.shade800
+                        : const Color(0xFF1E7E34)),
               ),
             ),
           ),
@@ -99,6 +128,7 @@ class ProductCard extends StatelessWidget {
           const SizedBox(height: 6),
           InkWell(
             onTap: canAdd ? onAdd : null,
+            borderRadius: BorderRadius.circular(20),
             child: Container(
               width: 32,
               height: 32,
