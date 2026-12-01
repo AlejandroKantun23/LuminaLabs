@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:frontend/services/usuario_service.dart';
+import 'package:frontend/widgets/barra_seguridad.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -187,12 +188,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         obscureText: _ocultarPassword,
                         textInputAction: TextInputAction.done,
                         enabled: !_isLoading,
+                        onChanged: (_) => setState(() {}),
                         onFieldSubmitted: (_) {
                           if (!_isLoading) _crearCuenta();
                         },
                         validator: (value) {
                           if (value == null || value.isEmpty) {
                             return 'Crea una contraseña';
+                          }
+                          if (BarraSeguridad.nivel(value) < 4) {
+                            return 'La contraseña no cumple los requisitos';
                           }
                           return null;
                         },
@@ -216,6 +221,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           ),
                         ),
                       ),
+                      const SizedBox(height: 8),
+                      BarraSeguridad(password: _passwordController.text),
                       const SizedBox(height: 20),
 
                       // Botón
