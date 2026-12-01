@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { crearVenta, getResumenDia, setToken } from "./api/client";
+import React, { useEffect, useRef, useState } from "react";
+import { crearVenta, getPedidos, setToken } from "./api/client";
 import type { Metodo, Usuario } from "./api/client";
 import { Splash } from "./pages/splash";
 import { Login } from "./pages/login";
@@ -12,6 +12,12 @@ import { CorteCaja } from "./pages/Corte";
 import { Navbar } from "./components/navbar";
 import { Sidebar } from "./components/sidebar";
 import { EstadoNegocioModal } from "./components/modals/agregarventa";
+
+const ACTIVE_ORDER_STATES = [
+  "pendiente",
+  "confirmado_apartado",
+  "listo_en_tienda",
+];
 
 export const App: React.FC = () => {
   const [screen, setScreen] = useState<"splash" | "login" | "dashboard">(
@@ -26,6 +32,8 @@ export const App: React.FC = () => {
   const [isSaleSubmitting, setIsSaleSubmitting] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [pendingOrdersCount, setPendingOrdersCount] = useState(0);
+  const [newOrderToast, setNewOrderToast] = useState<string | null>(null);
+  const prevPendingRef = useRef<number | null>(null);
 
   const totalAmount = cart.reduce(
     (acc, item) => acc + item.price * item.qty,
@@ -33,27 +41,69 @@ export const App: React.FC = () => {
   );
   const totalItems = cart.reduce((acc, item) => acc + item.qty, 0);
 
-  // Actualizar el contador de pedidos activos de la app móvil en la pestaña F2
+  // Monitorea directamente /api/pedidos cada 8 s y al enfocar la ventana
   useEffect(() => {
-    if (screen !== "dashboard") return;
+    if (screen !== "dashboard") {
+      prevPendingRef.current = null;
+      return;
+    }
+
     let active = true;
-    getResumenDia()
-      .then((summary) => {
-        if (!active) return;
-        const estados = summary.pedidos_por_estado ?? {};
-        const activos =
-          Number(estados.pendiente ?? 0) +
-          Number(estados.confirmado_apartado ?? 0) +
-          Number(estados.listo_en_tienda ?? 0);
-        setPendingOrdersCount(activos);
-      })
-      .catch(() => {
-        // Silencioso para no interrumpir la operación en caja
-      });
+    let inFlight = false;
+
+    const checkOrders = () => {
+      if (inFlight) return;
+      inFlight = true;
+
+      getPedidos()
+        .then((orders) => {
+          if (!active) return;
+          const list = Array.isArray(orders) ? orders : [];
+          const activos = list.filter((p) =>
+            ACTIVE_ORDER_STATES.includes(p.estado),
+          ).length;
+
+          if (
+            prevPendingRef.current !== null &&
+            activos > prevPendingRef.current
+          ) {
+            const diff = activos - prevPendingRef.current;
+            setNewOrderToast(
+              diff === 1
+                ? "Nuevo pedido recibido desde la app móvil"
+                : `${diff} nuevos pedidos recibidos desde la app móvil`,
+            );
+          }
+
+          prevPendingRef.current = activos;
+          setPendingOrdersCount(activos);
+        })
+        .catch(() => {
+          // Silencioso para no interrumpir la operación en caja
+        })
+        .finally(() => {
+          inFlight = false;
+        });
+    };
+
+    checkOrders();
+    const intervalId = window.setInterval(checkOrders, 8000);
+    window.addEventListener("focus", checkOrders);
+
     return () => {
       active = false;
+      inFlight = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", checkOrders);
     };
   }, [screen, refreshKey, currentView]);
+
+  // Ocultar el aviso flotante después de 6 segundos
+  useEffect(() => {
+    if (!newOrderToast) return;
+    const t = window.setTimeout(() => setNewOrderToast(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [newOrderToast]);
 
   const handleConfirmSale = async (metodo: Metodo) => {
     if (!cart.length || isSaleSubmitting) return false;
@@ -87,6 +137,8 @@ export const App: React.FC = () => {
     setCurrentUser(null);
     setCart([]);
     setIsCobroOpen(false);
+    setNewOrderToast(null);
+    prevPendingRef.current = null;
     setScreen("login");
   };
 
@@ -124,11 +176,45 @@ export const App: React.FC = () => {
       {/* Cinta horizontal de navegación F1 - F5 */}
       <Sidebar
         currentView={currentView}
-        setCurrentView={setCurrentView}
+        setCurrentView={(view) => {
+          setCurrentView(view);
+          if (view === "pedidos") setNewOrderToast(null);
+        }}
         isOpen={isMenuOpen}
         onClose={() => setIsMenuOpen(false)}
         pendingOrdersCount={pendingOrdersCount}
       />
+
+      {/* Notificación flotante cuando entra un pedido desde la app móvil */}
+      {newOrderToast && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 bg-sky-700 text-white px-4 py-3 rounded-xl shadow-xl border border-sky-500 flex items-center gap-3 text-xs"
+        >
+          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+          <span className="font-bold">{newOrderToast}</span>
+          {currentView !== "pedidos" && (
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentView("pedidos");
+                setNewOrderToast(null);
+              }}
+              className="bg-white text-sky-800 hover:bg-sky-50 font-extrabold px-2.5 py-1 rounded-lg cursor-pointer transition"
+            >
+              Ver (F2)
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setNewOrderToast(null)}
+            aria-label="Cerrar notificación"
+            className="text-sky-200 hover:text-white font-bold cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Área de trabajo principal */}
       <main className="flex-1 overflow-y-auto w-full max-w-[1440px] mx-auto p-4 sm:p-6">

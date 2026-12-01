@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/pedido.dart';
 import '../services/pedido_service.dart';
@@ -13,26 +14,58 @@ class PedidosScreen extends StatefulWidget {
   State<PedidosScreen> createState() => PedidosScreenState();
 }
 
-// El estado es público para que la barra de navegación pueda llamar recargar()
+// El estado es público para que MainShellScreen pueda llamar recargar()
 // cada vez que el cliente entra a esta pestaña.
-class PedidosScreenState extends State<PedidosScreen> {
+class PedidosScreenState extends State<PedidosScreen>
+    with WidgetsBindingObserver {
   List<Pedido> _pedidos = [];
   bool _cargando = true;
+  bool _consultando = false;
+  bool _enPrimerPlano = true;
   String? _error;
   bool _verHistorial = false;
+  Timer? _syncTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     recargar();
+    _syncTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) {
+        if (_enPrimerPlano) {
+          recargar(silencioso: true);
+        }
+      },
+    );
   }
 
-  Future<void> recargar() async {
-    if (!mounted) return;
-    setState(() {
-      _error = null;
-      if (_pedidos.isEmpty) _cargando = true;
-    });
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _syncTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _enPrimerPlano = state == AppLifecycleState.resumed;
+    if (_enPrimerPlano) {
+      recargar(silencioso: true);
+    }
+  }
+
+  Future<void> recargar({bool silencioso = false}) async {
+    if (!mounted || _consultando) return;
+    _consultando = true;
+
+    if (!silencioso) {
+      setState(() {
+        _error = null;
+        if (_pedidos.isEmpty) _cargando = true;
+      });
+    }
 
     try {
       final lista = await PedidoService.listarMisPedidos();
@@ -40,17 +73,23 @@ class PedidosScreenState extends State<PedidosScreen> {
       setState(() {
         _pedidos = lista;
         _cargando = false;
+        _error = null;
       });
     } on PedidoException catch (e) {
       if (!mounted) return;
       if (e.sesionExpirada) {
+        _syncTimer?.cancel();
         _irALogin();
         return;
       }
-      setState(() {
-        _error = e.mensaje;
-        _cargando = false;
-      });
+      if (!silencioso || _pedidos.isEmpty) {
+        setState(() {
+          _error = e.mensaje;
+          _cargando = false;
+        });
+      }
+    } finally {
+      _consultando = false;
     }
   }
 
@@ -71,7 +110,7 @@ class PedidosScreenState extends State<PedidosScreen> {
       backgroundColor: const Color(0xFFF6F8FA),
       appBar: const HomeHeader(),
       body: RefreshIndicator(
-        onRefresh: recargar,
+        onRefresh: () => recargar(),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
@@ -213,7 +252,7 @@ class PedidosScreenState extends State<PedidosScreen> {
           ),
           const SizedBox(height: 12),
           OutlinedButton(
-            onPressed: recargar,
+            onPressed: () => recargar(),
             child: const Text('Reintentar'),
           ),
         ],
@@ -229,9 +268,12 @@ class PedidosScreenState extends State<PedidosScreen> {
       builder: (_) => DetallePedidoSheet(pedido: pedido),
     );
 
+    if (!mounted) return;
+
+    // Siempre sincroniza la lista al cerrar la hoja por si el estado avanzó desde la web
+    await recargar(silencioso: true);
+
     if (cancelado == true && mounted) {
-      await recargar();
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Apartado cancelado.')),
       );

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   cambiarEstadoPedido,
   cobrarPedido,
@@ -6,22 +6,11 @@ import {
   getPedidos,
   getResumenDia,
 } from "../api/client";
-import type { PedidoApi, ResumenDia } from "../api/client";
-import { PedidoDetalleModal } from "../components/modals/detallepedido";
-
-type PedidoModal = {
-  id: string;
-  backendId: number;
-  cliente: string;
-  contacto: string | null;
-  fechaPedido: string;
-  fechaEntrega: string;
-  estado: string;
-  estadoApi: PedidoApi["estado"];
-  articulosResumen: string;
-  articulosCount: number;
-  total: number;
-};
+import type { Metodo, PedidoApi, ResumenDia } from "../api/client";
+import {
+  PedidoDetalleModal,
+  type PedidoModalData,
+} from "../components/modals/detallepedido";
 
 interface Props {
   refreshKey: number;
@@ -61,7 +50,7 @@ const dateTime = (value: string | null) => {
 export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
   const [pedidos, setPedidos] = useState<PedidoApi[]>([]);
   const [summary, setSummary] = useState<ResumenDia | null>(null);
-  const [selectedPedido, setSelectedPedido] = useState<PedidoModal | null>(
+  const [selectedPedido, setSelectedPedido] = useState<PedidoModalData | null>(
     null,
   );
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -69,46 +58,108 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
   const [statusFilter, setStatusFilter] = useState<string>("activos");
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<string>("");
   const [error, setError] = useState("");
   const itemsPerPage = 8;
 
-  const loadData = async () => {
-    const [orderList, dailySummary] = await Promise.all([
-      getPedidos(),
-      getResumenDia(),
-    ]);
-    setPedidos(Array.isArray(orderList) ? orderList : []);
-    setSummary(dailySummary);
-    setError("");
-  };
+  const isMountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
 
+  const fetchPedidos = useCallback(async (silent = false) => {
+    const seq = ++requestSeqRef.current;
+
+    if (silent) {
+      setIsRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+
+    try {
+      // Promise.allSettled garantiza que los pedidos carguen aunque falle resumen-dia
+      const [ordersResult, summaryResult] = await Promise.allSettled([
+        getPedidos(),
+        getResumenDia(),
+      ]);
+
+      if (!isMountedRef.current || seq !== requestSeqRef.current) return;
+
+      if (ordersResult.status === "fulfilled") {
+        setPedidos(Array.isArray(ordersResult.value) ? ordersResult.value : []);
+        setError("");
+        setLastUpdated(
+          new Date().toLocaleTimeString("es-MX", {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: false,
+          }),
+        );
+      } else {
+        setError(
+          ordersResult.reason instanceof Error
+            ? ordersResult.reason.message
+            : "No se pudieron cargar los pedidos.",
+        );
+      }
+
+      if (summaryResult.status === "fulfilled") {
+        setSummary(summaryResult.value);
+      }
+    } finally {
+      if (isMountedRef.current && seq === requestSeqRef.current) {
+        setLoading(false);
+        setIsRefreshing(false);
+      }
+    }
+  }, []);
+
+  // Carga inicial + recarga automática cada 8 segundos y al enfocar la ventana
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    Promise.all([getPedidos(), getResumenDia()])
-      .then(([orderList, dailySummary]) => {
-        if (active) {
-          setPedidos(Array.isArray(orderList) ? orderList : []);
-          setSummary(dailySummary);
-          setError("");
-        }
-      })
-      .catch((requestError: unknown) => {
-        if (active) {
-          setError(
-            requestError instanceof Error
-              ? requestError.message
-              : "No se pudieron cargar los pedidos.",
-          );
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
+    isMountedRef.current = true;
+    void fetchPedidos(false);
+
+    const intervalId = window.setInterval(() => {
+      void fetchPedidos(true);
+    }, 8000);
+
+    const handleFocus = () => {
+      void fetchPedidos(true);
     };
-  }, [refreshKey]);
+
+    window.addEventListener("focus", handleFocus);
+    return () => {
+      isMountedRef.current = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", handleFocus);
+    };
+  }, [refreshKey, fetchPedidos]);
+
+  // Contadores por estado para las pestañas rápidas
+  const counts = useMemo(() => {
+    const c = {
+      activos: 0,
+      pendiente: 0,
+      confirmado_apartado: 0,
+      listo_en_tienda: 0,
+      completado: 0,
+      cancelado: 0,
+      todos: pedidos.length,
+    };
+    for (const p of pedidos) {
+      if (p.estado in c) {
+        c[p.estado] += 1;
+      }
+      if (
+        p.estado === "pendiente" ||
+        p.estado === "confirmado_apartado" ||
+        p.estado === "listo_en_tienda"
+      ) {
+        c.activos += 1;
+      }
+    }
+    return c;
+  }, [pedidos]);
 
   const filteredPedidos = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -135,23 +186,14 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
     });
   }, [pedidos, search, statusFilter]);
 
-  const pendingCount = pedidos.filter((pedido) =>
-    ["pendiente", "confirmado_apartado", "listo_en_tienda"].includes(
-      pedido.estado,
-    ),
-  ).length;
-
-  const readyCount = pedidos.filter(
-    (pedido) => pedido.estado === "listo_en_tienda",
-  ).length;
-
   const totalPages = Math.max(
     1,
     Math.ceil(filteredPedidos.length / itemsPerPage),
   );
+  const safePage = Math.min(currentPage, totalPages);
   const paginatedPedidos = filteredPedidos.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage,
+    (safePage - 1) * itemsPerPage,
+    safePage * itemsPerPage,
   );
 
   const handleOpenDetalle = async (pedido: PedidoApi) => {
@@ -169,6 +211,7 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
         articulosResumen: detail.articulos_resumen ?? "Sin artículos",
         articulosCount: Number(detail.articulos_count ?? 0),
         total: Number(detail.total ?? 0),
+        detalle: detail.detalle ?? [],
       });
       setIsModalOpen(true);
     } catch (requestError) {
@@ -183,15 +226,15 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
   const cancelOrder = async () => {
     if (!selectedPedido) return false;
     await cambiarEstadoPedido(selectedPedido.backendId, "cancelado");
-    await loadData();
+    await fetchPedidos(true);
     onOrderChanged?.();
     return true;
   };
 
-  const advanceOrder = async () => {
+  const advanceOrder = async (metodo: Metodo) => {
     if (!selectedPedido) return false;
     if (selectedPedido.estadoApi === "listo_en_tienda") {
-      await cobrarPedido(selectedPedido.backendId, "efectivo");
+      await cobrarPedido(selectedPedido.backendId, metodo);
     } else {
       const nextState: Partial<
         Record<PedidoApi["estado"], PedidoApi["estado"]>
@@ -203,20 +246,47 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
       if (!next) return false;
       await cambiarEstadoPedido(selectedPedido.backendId, next);
     }
-    await loadData();
+    await fetchPedidos(true);
     onOrderChanged?.();
     return true;
   };
 
+  const filterTabs = [
+    { id: "activos", label: "Activos", count: counts.activos },
+    { id: "pendiente", label: "Pendientes", count: counts.pendiente },
+    {
+      id: "confirmado_apartado",
+      label: "Confirmados",
+      count: counts.confirmado_apartado,
+    },
+    { id: "listo_en_tienda", label: "Listos", count: counts.listo_en_tienda },
+    { id: "completado", label: "Completados", count: counts.completado },
+    { id: "cancelado", label: "Cancelados", count: counts.cancelado },
+    { id: "todos", label: "Todos", count: counts.todos },
+  ];
+
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-extrabold text-slate-900">
-          Pedidos desde App Móvil
-        </h1>
-        <p className="text-xs text-sky-700 font-semibold mt-0.5">
-          Confirma, prepara y cobra los apartados realizados por clientes desde la aplicación móvil.
-        </p>
+      {/* Encabezado con botón manual de actualización */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div>
+          <h1 className="text-xl font-extrabold text-slate-900">
+            Pedidos desde App Móvil (F2)
+          </h1>
+          <p className="text-xs text-sky-700 font-semibold mt-0.5">
+            Sincronización automática con la app móvil
+            {lastUpdated ? ` · Última actualización: ${lastUpdated}` : ""}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void fetchPedidos(true)}
+          disabled={isRefreshing}
+          className="px-4 py-2 bg-white hover:bg-sky-50 border border-sky-200 text-sky-800 rounded-xl text-xs font-bold shadow-2xs transition cursor-pointer disabled:opacity-60"
+        >
+          {isRefreshing ? "Actualizando..." : "↻ Actualizar pedidos"}
+        </button>
       </div>
 
       {/* Tarjetas KPI */}
@@ -226,10 +296,11 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
             Pedidos Activos
           </span>
           <span className="text-2xl font-extrabold text-amber-600">
-            {pendingCount}
+            {counts.activos}
           </span>
           <span className="text-[10px] text-slate-500 block mt-0.5">
-            En espera de confirmación o entrega en tienda
+            {counts.pendiente} nuevos sin confirmar ·{" "}
+            {counts.confirmado_apartado} confirmados
           </span>
         </div>
 
@@ -238,7 +309,7 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
             Listos para cobrar
           </span>
           <span className="text-2xl font-extrabold text-sky-700">
-            {readyCount}
+            {counts.listo_en_tienda}
           </span>
           <span className="text-[10px] text-slate-500 block mt-0.5">
             Stock ya apartado; listos para entrega al cliente
@@ -250,7 +321,7 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
             Completados hoy
           </span>
           <span className="text-2xl font-extrabold text-emerald-700">
-            {summary?.pedidos_completados_hoy ?? 0}
+            {summary?.pedidos_completados_hoy ?? counts.completado}
           </span>
           <span className="text-[10px] text-slate-500 block mt-0.5">
             Apartados cobrados y entregados hoy
@@ -264,54 +335,59 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
         </p>
       )}
 
-      {/* Buscador, Filtros y Tabla */}
+      {/* Buscador, Pestañas de Estado y Tabla */}
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs p-4 sm:p-5 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-6">
-            <label
-              htmlFor="buscar-pedido"
-              className="block text-[11px] font-bold text-slate-700 mb-1"
-            >
-              Buscar pedido
-            </label>
-            <input
-              id="buscar-pedido"
-              type="text"
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setCurrentPage(1);
-              }}
-              placeholder="Buscar por folio, cliente, contacto o producto..."
-              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500 focus:bg-white"
-            />
-          </div>
+        {/* Pestañas rápidas con contadores */}
+        <div className="flex flex-wrap gap-1.5">
+          {filterTabs.map((tab) => {
+            const active = statusFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setStatusFilter(tab.id);
+                  setCurrentPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                  active
+                    ? "bg-sky-600 text-white border-sky-600 shadow-2xs"
+                    : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50 hover:text-sky-700"
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${
+                    active
+                      ? "bg-sky-800/60 text-white"
+                      : "bg-slate-200 text-slate-700"
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-          <div className="md:col-span-6">
-            <label
-              htmlFor="filtro-estado-pedido"
-              className="block text-[11px] font-bold text-slate-700 mb-1"
-            >
-              Filtrar por estado
-            </label>
-            <select
-              id="filtro-estado-pedido"
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-sky-500 focus:bg-white"
-            >
-              <option value="activos">Solo activos (Pendientes / En tienda)</option>
-              <option value="todos">Todos los pedidos</option>
-              <option value="pendiente">Pendiente</option>
-              <option value="confirmado_apartado">Confirmado</option>
-              <option value="listo_en_tienda">Listo en tienda</option>
-              <option value="completado">Completado</option>
-              <option value="cancelado">Cancelado</option>
-            </select>
-          </div>
+        <div>
+          <label
+            htmlFor="buscar-pedido"
+            className="block text-[11px] font-bold text-slate-700 mb-1"
+          >
+            Buscar pedido
+          </label>
+          <input
+            id="buscar-pedido"
+            type="text"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setCurrentPage(1);
+            }}
+            placeholder="Buscar por folio (ej. P-00001), cliente, teléfono o producto..."
+            className="w-full max-w-lg bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-sky-500 focus:bg-white"
+          />
         </div>
 
         {/* Vista móvil */}
@@ -346,7 +422,7 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
                 onClick={() => void handleOpenDetalle(pedido)}
                 className="w-full mt-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg py-2 text-xs font-bold cursor-pointer"
               >
-                Gestionar pedido
+                Ver detalle / Gestionar
               </button>
             </li>
           ))}
@@ -354,16 +430,30 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
 
         {/* Vista escritorio */}
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-xs border-collapse">
+          <table className="w-full min-w-[760px] text-left text-xs border-collapse">
             <thead>
               <tr className="border-b border-slate-200 text-sky-800 font-bold text-[11px] uppercase">
-                <th scope="col" className="pb-3 pr-3">Folio</th>
-                <th scope="col" className="pb-3 pr-3">Cliente</th>
-                <th scope="col" className="pb-3 pr-3">Artículos</th>
-                <th scope="col" className="pb-3 pr-3">Fecha límite</th>
-                <th scope="col" className="pb-3 pr-3 text-center">Estado</th>
-                <th scope="col" className="pb-3 pr-3 text-right">Total (MXN)</th>
-                <th scope="col" className="pb-3 text-right">Acción</th>
+                <th scope="col" className="pb-3 pr-3">
+                  Folio
+                </th>
+                <th scope="col" className="pb-3 pr-3">
+                  Cliente
+                </th>
+                <th scope="col" className="pb-3 pr-3">
+                  Artículos
+                </th>
+                <th scope="col" className="pb-3 pr-3">
+                  Solicitado / Límite
+                </th>
+                <th scope="col" className="pb-3 pr-3 text-center">
+                  Estado
+                </th>
+                <th scope="col" className="pb-3 pr-3 text-right">
+                  Total (MXN)
+                </th>
+                <th scope="col" className="pb-3 text-right">
+                  Acción
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -376,11 +466,14 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
               ) : paginatedPedidos.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-slate-400">
-                    No se encontraron pedidos con este filtro.
+                    {counts.todos === 0
+                      ? "Aún no hay pedidos realizados desde la app móvil."
+                      : "No hay pedidos en este filtro. Prueba cambiar a la pestaña Todos."}
                   </td>
                 </tr>
               ) : (
                 paginatedPedidos.map((pedido) => {
+                  const created = dateTime(pedido.fecha_creacion);
                   const pickup = pedido.fecha_limite_recogida
                     ? dateTime(pedido.fecha_limite_recogida)
                     : "Sin fecha";
@@ -405,11 +498,19 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
                           {pedido.articulos_resumen ?? "Sin artículos"}
                         </div>
                         <div className="text-[10px] text-slate-500">
-                          {Number(pedido.articulos_count ?? 0)} artículos
+                          {Number(pedido.articulos_count ?? 0)}{" "}
+                          {Number(pedido.articulos_count ?? 0) === 1
+                            ? "artículo"
+                            : "artículos"}
                         </div>
                       </td>
-                      <td className="py-3.5 pr-3 text-slate-600 text-[11px]">
-                        {pickup}
+                      <td className="py-3.5 pr-3 text-[11px]">
+                        <div className="text-slate-700 font-medium">
+                          {created}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          Límite: {pickup}
+                        </div>
                       </td>
                       <td className="py-3.5 pr-3 text-center">
                         <span
@@ -427,7 +528,9 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
                           onClick={() => void handleOpenDetalle(pedido)}
                           className="text-xs text-sky-700 hover:underline font-bold cursor-pointer"
                         >
-                          Ver / Cobrar
+                          {pedido.estado === "listo_en_tienda"
+                            ? "Cobrar y entregar"
+                            : "Ver detalle"}
                         </button>
                       </td>
                     </tr>
@@ -438,18 +541,19 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
           </table>
         </div>
 
-        {/* Pie y paginación real */}
+        {/* Pie y paginación */}
         <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 text-[11px] text-slate-500">
           <span>
-            *Un pedido se cancela automáticamente al pasar 3 días sin recogerlo (devuelve el stock).
+            *Un pedido se cancela automáticamente al pasar 3 días sin recogerlo
+            (devuelve el stock).
           </span>
           <div className="flex items-center gap-2 self-end sm:self-auto">
             <span>
-              Página {currentPage} de {totalPages}
+              Página {safePage} de {totalPages}
             </span>
             <button
               type="button"
-              disabled={currentPage <= 1}
+              disabled={safePage <= 1}
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
               className="border border-sky-200 rounded-lg px-2.5 py-1 text-sky-700 hover:bg-sky-50 disabled:opacity-40 cursor-pointer"
             >
@@ -457,7 +561,7 @@ export const Pedidos: React.FC<Props> = ({ refreshKey, onOrderChanged }) => {
             </button>
             <button
               type="button"
-              disabled={currentPage >= totalPages}
+              disabled={safePage >= totalPages}
               onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
               className="border border-sky-200 rounded-lg px-2.5 py-1 text-sky-700 hover:bg-sky-50 disabled:opacity-40 cursor-pointer"
             >
