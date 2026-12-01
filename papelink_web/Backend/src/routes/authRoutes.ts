@@ -14,4 +14,7 @@ router.post('/login', authController.login);
 // GET /api/auth/me -> datos del usuario con sesión iniciada
 router.get('/me', autenticar, authController.me);
 
+// PATCH /api/auth/me -> actualiza el teléfono del usuario con sesión iniciada
+router.patch('/me', autenticar, authController.actualizarPerfil);
+
 export default router;

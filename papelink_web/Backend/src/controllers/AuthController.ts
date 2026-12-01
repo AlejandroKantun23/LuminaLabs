@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import { JWT_SECRET, JWT_EXPIRA } from '../config/seguridad';
 import { Usuario } from '../models/Usuario';
 import { AuthRequest } from '../middleware/auth';
-import { buscarParaLogin, buscarPorId, emailExiste, crearUsuario } from '../repositories/UsuarioRepositories';
+import { buscarParaLogin, buscarPorId, emailExiste, crearUsuario, actualizarTelefono } from '../repositories/UsuarioRepositories';
 import { ErrorHttp, responderError } from '../utils/errores';
 import { validarNombre, validarEmail, validarPassword, validarTelefono } from '../utils/validaciones';
 
@@ -71,6 +71,24 @@ class AuthController {
             res.status(200).json(new Usuario(fila));
         } catch (error) {
             responderError(res, error);
+        }
+    };
+
+    // Actualiza el teléfono del usuario con la sesión iniciada
+    public actualizarPerfil = async (req: AuthRequest, res: Response): Promise<void> => {
+        try {
+            const fila = await buscarPorId(req.user!.id);
+            if (!fila || !fila.activo) {
+                throw new ErrorHttp(401, 'Tu cuenta ya no existe o fue desactivada', 'USUARIO_NO_ENCONTRADO');
+            }
+
+            const telefono = validarTelefono(req.body?.telefono);
+            await actualizarTelefono(req.user!.id, telefono);
+
+            const usuarioActualizado = new Usuario({ ...fila, telefono });
+            res.status(200).json(usuarioActualizado);
+        } catch (error) {
+            responderError(res, error, 'Error al actualizar el perfil');
         }
     };
 }

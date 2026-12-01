@@ -174,6 +174,74 @@ class UsuarioService {
     }
   }
 
+  static Future<Usuario> actualizarTelefono(String? telefono) async {
+    final token = await SessionService.obtenerToken();
+    if (token == null || token.isEmpty) {
+      throw const AuthException('No hay una sesión activa.');
+    }
+
+    final uri = Uri.parse('${ApiConfig.baseUrl}/auth/me');
+    final telefonoLimpio = telefono?.trim() ?? '';
+
+    try {
+      final response = await http
+          .patch(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'telefono': telefonoLimpio,
+            }),
+          )
+          .timeout(ApiConfig.timeout);
+
+      final Map<String, dynamic> body = response.body.isNotEmpty
+          ? jsonDecode(response.body) as Map<String, dynamic>
+          : {};
+
+      if (response.statusCode == 200) {
+        final usuario = Usuario.fromJson(body);
+        await SessionService.guardarSesion(token: token, usuario: usuario);
+        return usuario;
+      }
+
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        final mensajeBackend = body['message'] ?? body['error'];
+        throw AuthException(
+          mensajeBackend?.toString() ?? 'Sesión expirada. Vuelve a iniciar sesión.',
+        );
+      }
+
+      if (response.statusCode >= 400 && response.statusCode < 500) {
+        final mensajeBackend = body['message'] ?? body['error'];
+        throw AuthException(
+          mensajeBackend?.toString() ?? 'No se pudo actualizar el teléfono.',
+        );
+      }
+
+      throw AuthException(
+        'Error del servidor (${response.statusCode}). Intenta más tarde.',
+      );
+    } on AuthException {
+      rethrow;
+    } on SocketException {
+      throw const AuthException(
+        'No se pudo conectar con el servidor. Verifica que el backend esté activo.',
+      );
+    } on TimeoutException {
+      throw const AuthException(
+        'El servidor tardó demasiado en responder. Intenta de nuevo.',
+      );
+    } on FormatException {
+      throw const AuthException(
+        'El servidor devolvió un formato inesperado.',
+      );
+    }
+  }
+
   static Future<void> logout() async {
     await SessionService.cerrarSesion();
   }

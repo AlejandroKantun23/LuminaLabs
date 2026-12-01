@@ -43,3 +43,10 @@ export async function crearUsuario(datos: {
     );
     return resultado.insertId;
 }
+
+export async function actualizarTelefono(id: number, telefono: string | null): Promise<void> {
+    await pool.query(
+        'UPDATE usuarios SET telefono = ? WHERE id = ?',
+        [telefono, id]
+    );
+}

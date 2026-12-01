@@ -16,23 +16,110 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  late Future<Usuario?> _usuarioFuture;
+  final TextEditingController _telefonoController = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+
+  Usuario? _usuario;
+  bool _cargando = true;
+  bool _huboError = false;
+  bool _editando = false;
+  bool _guardando = false;
 
   @override
   void initState() {
     super.initState();
-    _usuarioFuture = _cargarUsuario();
+    _cargarUsuario();
   }
 
-  Future<Usuario?> _cargarUsuario() async {
-    final usuarioServidor = await UsuarioService.verificarSesion();
-    return usuarioServidor ?? await SessionService.obtenerUsuario();
+  @override
+  void dispose() {
+    _telefonoController.dispose();
+    super.dispose();
   }
 
-  void _recargar() {
+  Future<void> _cargarUsuario() async {
     setState(() {
-      _usuarioFuture = _cargarUsuario();
+      _cargando = true;
+      _huboError = false;
+      _editando = false;
     });
+
+    try {
+      final usuarioServidor = await UsuarioService.verificarSesion();
+      final usuario = usuarioServidor ?? await SessionService.obtenerUsuario();
+
+      if (!mounted) return;
+      setState(() {
+        _usuario = usuario;
+        _telefonoController.text = usuario?.telefono ?? '';
+        _cargando = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _huboError = true;
+        _cargando = false;
+      });
+    }
+  }
+
+  void _activarEdicion() {
+    setState(() {
+      _telefonoController.text = _usuario?.telefono ?? '';
+      _editando = true;
+    });
+  }
+
+  void _cancelarEdicion() {
+    setState(() {
+      _telefonoController.text = _usuario?.telefono ?? '';
+      _editando = false;
+    });
+  }
+
+  Future<void> _guardarTelefono() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    setState(() => _guardando = true);
+
+    try {
+      final usuarioActualizado = await UsuarioService.actualizarTelefono(
+        _telefonoController.text,
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _usuario = usuarioActualizado;
+        _telefonoController.text = usuarioActualizado.telefono ?? '';
+        _editando = false;
+        _guardando = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Teléfono actualizado correctamente.'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() => _guardando = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.mensaje),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _guardando = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Ocurrió un error inesperado al guardar.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 
   @override
@@ -52,38 +139,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
         centerTitle: false,
         actions: [
           IconButton(
-            onPressed: _recargar,
+            onPressed: _guardando ? null : _cargarUsuario,
             tooltip: 'Actualizar perfil',
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
-      body: FutureBuilder<Usuario?>(
-        future: _usuarioFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          if (snapshot.hasError) {
-            return _mensajeEstado(
-              icon: Icons.error_outline,
-              mensaje: 'No se pudieron cargar los datos de la cuenta.',
-            );
-          }
-
-          final usuario = snapshot.data;
-          if (usuario == null) {
-            return _mensajeEstado(
-              icon: Icons.person_outline,
-              mensaje: 'No hay una sesión activa.',
-            );
-          }
-
-          return _contenidoPerfil(usuario);
-        },
-      ),
+      body: _buildBody(),
     );
+  }
+
+  Widget _buildBody() {
+    if (_cargando) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_huboError) {
+      return _mensajeEstado(
+        icon: Icons.error_outline,
+        mensaje: 'No se pudieron cargar los datos de la cuenta.',
+      );
+    }
+
+    if (_usuario == null) {
+      return _mensajeEstado(
+        icon: Icons.person_outline,
+        mensaje: 'No hay una sesión activa.',
+      );
+    }
+
+    return _contenidoPerfil(_usuario!);
   }
 
   Widget _mensajeEstado({required IconData icon, required String mensaje}) {
@@ -182,55 +267,120 @@ class _ProfileScreenState extends State<ProfileScreen> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: const Color(0xFFE6ECF2)),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Datos de contacto',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: ProfileScreen._textDark,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  initialValue: usuario.telefono ?? 'No registrado',
-                  enabled: false,
-                  keyboardType: TextInputType.phone,
-                  decoration: InputDecoration(
-                    labelText: 'Teléfono móvil',
-                    prefixIcon: const Icon(Icons.phone_outlined),
-                    filled: true,
-                    fillColor: ProfileScreen._bgLight,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Datos de contacto',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: ProfileScreen._textDark,
                     ),
                   ),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'La edición del perfil no está disponible todavía.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: ProfileScreen._primaryBlue,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _telefonoController,
+                    enabled: _editando && !_guardando,
+                    keyboardType: TextInputType.phone,
+                    maxLength: 20,
+                    validator: (value) {
+                      final texto = value?.trim() ?? '';
+                      if (texto.isEmpty) return null; // Permite dejarlo vacío (NULL)
+                      final regex = RegExp(r'^[0-9+\s-]{7,20}$');
+                      if (!regex.hasMatch(texto)) {
+                        return 'Ingresa un teléfono válido (7 a 20 dígitos).';
+                      }
+                      return null;
+                    },
+                    decoration: InputDecoration(
+                      labelText: 'Teléfono móvil',
+                      hintText: _editando ? 'Ej. 998 123 4567' : 'No registrado',
+                      counterText: _editando ? null : '',
+                      prefixIcon: const Icon(Icons.phone_outlined),
+                      filled: true,
+                      fillColor: _editando ? Colors.white : ProfileScreen._bgLight,
+                      border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
+                        borderSide: _editando
+                            ? const BorderSide(color: Color(0xFFCBD5E1))
+                            : BorderSide.none,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(
+                          color: ProfileScreen._primaryBlue,
+                          width: 1.5,
+                        ),
                       ),
                     ),
-                    child: const Text('Editar datos (no disponible)'),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 14),
+                  if (!_editando)
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: _activarEdicion,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: ProfileScreen._primaryBlue,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text('Editar teléfono'),
+                      ),
+                    )
+                  else
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _guardando ? null : _cancelarEdicion,
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: const Text('Cancelar'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: _guardando ? null : _guardarTelefono,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: ProfileScreen._primaryBlue,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: _guardando
+                                ? const SizedBox(
+                                    height: 18,
+                                    width: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Text('Guardar'),
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
             ),
           ),
         ],
