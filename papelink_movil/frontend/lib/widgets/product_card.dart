@@ -33,44 +33,52 @@ class ProductCard extends StatelessWidget {
       child: Column(
         children: [
           Expanded(
-            child: Stack(
-              children: [
-                Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF0F6FF),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    product.icono,
-                    size: 48,
-                    color: const Color(0xFF0088CC),
-                  ),
-                ),
-                if (cantidadEnCarrito > 0)
-                  Positioned(
-                    top: 6,
-                    right: 6,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
+            child: Center(
+              child: SizedBox(
+                width: 170,
+                height: 150,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Container(
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0088CC),
+                        color: const Color(0xFFF0F6FF),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Text(
-                        '$cantidadEnCarrito en carrito',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                        ),
+                    ),
+                    Center(
+                      child: Icon(
+                        product.icono,
+                        size: 58,
+                        color: const Color(0xFF0088CC),
                       ),
                     ),
-                  ),
-              ],
+                    if (cantidadEnCarrito > 0)
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 15,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0088CC),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            '$cantidadEnCarrito en carrito',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 8),

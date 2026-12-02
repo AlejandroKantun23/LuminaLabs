@@ -5,10 +5,7 @@ import 'package:frontend/services/carrito_service.dart';
 import 'product_card.dart';
 
 class ProductGrid extends StatelessWidget {
-  const ProductGrid({
-    super.key,
-    required this.productos,
-  });
+  const ProductGrid({super.key, required this.productos});
 
   final List<Producto> productos;
 
