@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:frontend/models/pedido.dart';
+import 'package:frontend/models/producto.dart';
 import 'package:frontend/services/carrito_service.dart';
 import 'package:frontend/services/pedido_service.dart';
 import 'package:frontend/widgets/cart_item_card.dart';
 import 'package:frontend/widgets/cart_summary_sheet.dart';
+import 'package:frontend/widgets/confirmacion_dialog.dart';
 import 'package:frontend/widgets/home_header.dart';
+
 import 'login_screen.dart';
 
 class CartScreen extends StatefulWidget {
@@ -18,6 +21,37 @@ class CartScreen extends StatefulWidget {
 
 class _CartScreenState extends State<CartScreen> {
   bool _enviando = false;
+
+  Future<void> _confirmarEliminar(ItemCarrito item) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => ConfirmacionDialog(
+        title: '¿Eliminar producto?',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Se eliminará este producto del carrito:'),
+            const SizedBox(height: 12),
+            Text(
+              item.producto.nombre,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            Text('Cantidad: ${item.cantidad}'),
+            Text('Total parcial: \$${item.total.toStringAsFixed(2)}'),
+          ],
+        ),
+        confirmText: 'Eliminar',
+        cancelText: 'Conservar producto',
+      ),
+    );
+    if (confirmar == true && mounted) {
+      await _runCartAction(
+        () => CarritoService.instance.quitar(item.producto.id),
+      );
+    }
+  }
 
   Future<void> _apartarPedido() async {
     final carrito = CarritoService.instance;
@@ -130,9 +164,7 @@ class _CartScreenState extends State<CartScreen> {
                         onDecrementar: () => _runCartAction(
                           () => carrito.decrementar(item.producto.id),
                         ),
-                        onEliminar: () => _runCartAction(
-                          () => carrito.quitar(item.producto.id),
-                        ),
+                        onEliminar: () => _confirmarEliminar(item),
                       ),
                     ),
                 ],

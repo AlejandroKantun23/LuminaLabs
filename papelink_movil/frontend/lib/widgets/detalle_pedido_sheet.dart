@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/pedido.dart';
 import '../services/pedido_service.dart';
+import 'confirmacion_dialog.dart';
 import 'pedido_card.dart';
 import 'progreso_pedido.dart';
 
@@ -67,21 +68,13 @@ class _DetallePedidoSheetState extends State<DetallePedidoSheet> {
   Future<void> _cancelar() async {
     final confirmar = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('¿Cancelar apartado?'),
-        content: const Text(
+      builder: (ctx) => const ConfirmacionDialog(
+        title: '¿Cancelar apartado?',
+        content: Text(
           'Los productos volverán a estar disponibles en la tienda.',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('No'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Sí, cancelar'),
-          ),
-        ],
+        confirmText: 'Sí, cancelar',
+        cancelText: 'No',
       ),
     );
     if (confirmar != true || !mounted) return;
