@@ -1,24 +1,35 @@
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import { login as authenticate, setToken } from "../api/client";
 import type { Usuario } from "../api/client";
+import { ContactoModal } from "../components/modals/contacto";
 
-interface Props {
+interface LoginProps {
   onLogin: (user: Usuario) => void;
 }
 
-export const Login: React.FC<Props> = ({ onLogin }) => {
+export const Login: React.FC<LoginProps> = ({ onLogin }) => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isContactModalOpen, setIsContactModalOpen] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleOpenContactModal = useCallback(() => {
+    setIsContactModalOpen(true);
+  }, []);
+
+  const handleCloseContactModal = useCallback(() => {
+    setIsContactModalOpen(false);
+  }, []);
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError("");
     setIsSubmitting(true);
+
     try {
-      const user = await authenticate(email, password);
+      const user = await authenticate(email.trim(), password);
       if (user.rol === "cliente") {
         setToken(null);
         setError("Esta cuenta no tiene acceso al panel administrativo.");
@@ -79,6 +90,7 @@ export const Login: React.FC<Props> = ({ onLogin }) => {
               <div className="relative flex items-center">
                 <span className="absolute left-3.5 text-blue-400">
                   <svg
+                    aria-hidden="true"
                     className="w-4 h-4"
                     fill="none"
                     stroke="currentColor"
@@ -95,6 +107,7 @@ export const Login: React.FC<Props> = ({ onLogin }) => {
                 <input
                   id="login-email"
                   type="email"
+                  autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -114,6 +127,7 @@ export const Login: React.FC<Props> = ({ onLogin }) => {
               <div className="relative flex items-center">
                 <span className="absolute left-3.5 text-blue-400">
                   <svg
+                    aria-hidden="true"
                     className="w-4 h-4"
                     fill="none"
                     stroke="currentColor"
@@ -130,6 +144,7 @@ export const Login: React.FC<Props> = ({ onLogin }) => {
                 <input
                   id="login-password"
                   type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -138,13 +153,15 @@ export const Login: React.FC<Props> = ({ onLogin }) => {
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
+                  onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={
                     showPassword ? "Ocultar contraseña" : "Mostrar contraseña"
                   }
-                  className="absolute right-3.5 text-gray-400 hover:text-blue-600 focus:outline-none"
+                  aria-pressed={showPassword}
+                  className="absolute right-3.5 text-gray-400 hover:text-blue-600 focus:outline-none cursor-pointer"
                 >
                   <svg
+                    aria-hidden="true"
                     className="w-4 h-4"
                     fill="none"
                     stroke="currentColor"
@@ -180,12 +197,13 @@ export const Login: React.FC<Props> = ({ onLogin }) => {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium py-3 px-4 rounded-lg flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+                className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-medium py-3 px-4 rounded-lg flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
               >
                 <span>
                   {isSubmitting ? "Iniciando sesión..." : "Iniciar sesión"}
                 </span>
                 <svg
+                  aria-hidden="true"
                   className="w-4 h-4"
                   fill="none"
                   stroke="currentColor"
@@ -206,12 +224,13 @@ export const Login: React.FC<Props> = ({ onLogin }) => {
             <p className="text-[11px] text-gray-500">
               ¿Necesitas acceso a Papelink?
             </p>
-            <a
-              href="#contact"
-              className="text-xs font-semibold text-blue-600 hover:underline block"
+            <button
+              type="button"
+              onClick={handleOpenContactModal}
+              className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
             >
               Contacta a tu administrador
-            </a>
+            </button>
           </div>
         </div>
       </main>
@@ -220,6 +239,11 @@ export const Login: React.FC<Props> = ({ onLogin }) => {
         <div>© 2026 Papelink</div>
         <div>Administración de tu papelería</div>
       </footer>
+
+      <ContactoModal
+        isOpen={isContactModalOpen}
+        onClose={handleCloseContactModal}
+      />
     </div>
   );
 };
