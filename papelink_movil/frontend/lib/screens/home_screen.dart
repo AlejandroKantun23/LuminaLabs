@@ -1,3 +1,4 @@
+import 'package:diacritic/diacritic.dart';
 import 'package:flutter/material.dart';
 import 'package:frontend/models/producto.dart';
 import 'package:frontend/services/producto_service.dart';
@@ -52,14 +53,14 @@ class HomeScreenState extends State<HomeScreen> {
   }
 
   List<Producto> get _productosFiltrados {
-    final query = _busqueda.trim().toLowerCase();
-
+    final query =  _busqueda.trim().toLowerCase(); 
+//ver donde obtiene el producto nobre para a ese hacerle el remove diatrictic
     return _productos.where((producto) {
       final coincideCategoria = _categoriaSeleccionada == null ||
           producto.categoriaId == _categoriaSeleccionada;
 
       final coincideBusqueda = query.isEmpty ||
-          producto.nombre.toLowerCase().contains(query) ||
+          removeDiacritics(producto.nombre.toLowerCase()).contains(query) ||
           (producto.sku?.toLowerCase().contains(query) ?? false);
 
       return coincideCategoria && coincideBusqueda;
