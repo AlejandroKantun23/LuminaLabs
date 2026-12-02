@@ -242,11 +242,94 @@ class UsuarioService {
     }
   }
 
+  static Future<bool> existeCorreo(String correo) async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}/auth/verificar-correo');
+
+    try {
+      final response = await http
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode({'email': correo.trim()}),
+          )
+          .timeout(ApiConfig.timeout);
+
+      if (response.statusCode == 200) return true;
+      if (response.statusCode == 404) return false;
+
+      final Map<String, dynamic> body = response.body.isNotEmpty
+          ? jsonDecode(response.body) as Map<String, dynamic>
+          : {};
+      final mensajeBackend = body['message'] ?? body['error'];
+      throw AuthException(
+        mensajeBackend?.toString() ?? 'No se pudo verificar el correo.',
+      );
+    } on AuthException {
+      rethrow;
+    } on SocketException {
+      throw const AuthException(
+        'No se pudo conectar con el servidor. Verifica que el backend esté activo.',
+      );
+    } on TimeoutException {
+      throw const AuthException(
+        'El servidor tardó demasiado en responder. Intenta de nuevo.',
+      );
+    } on FormatException {
+      throw const AuthException('El servidor devolvió un formato inesperado.');
+    }
+  }
+
+  static Future<bool> cambiarPassword(String correo, String nuevaPassword) async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}/auth/cambiar-password');
+
+    try {
+      final response = await http
+          .patch(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode({
+              'email': correo.trim(),
+              'password': nuevaPassword,
+            }),
+          )
+          .timeout(ApiConfig.timeout);
+
+      if (response.statusCode == 200) return true;
+
+      final Map<String, dynamic> body = response.body.isNotEmpty
+          ? jsonDecode(response.body) as Map<String, dynamic>
+          : {};
+
+      if (response.statusCode == 400 && body['code'] == 'PASSWORD_IGUAL') {
+        return false;
+      }
+
+      final mensajeBackend = body['message'] ?? body['error'];
+      throw AuthException(
+        mensajeBackend?.toString() ?? 'No se pudo actualizar la contraseña.',
+      );
+    } on AuthException {
+      rethrow;
+    } on SocketException {
+      throw const AuthException(
+        'No se pudo conectar con el servidor. Verifica que el backend esté activo.',
+      );
+    } on TimeoutException {
+      throw const AuthException(
+        'El servidor tardó demasiado en responder. Intenta de nuevo.',
+      );
+    } on FormatException {
+      throw const AuthException('El servidor devolvió un formato inesperado.');
+    }
+  }
+
   static Future<void> logout() async {
     await SessionService.cerrarSesion();
   }
-
-  // Temporales mientras agregas los endpoints de recuperación en el backend
-  static bool existeCorreo(String correo) => false;
-  static bool cambiarPassword(String correo, String nuevaPassword) => false;
 }

@@ -17,6 +17,7 @@ class _RecoveryPasswordScreenState extends State<RecoveryPasswordScreen> {
   final TextEditingController _correoController = TextEditingController();
   final TextEditingController _codigoController = TextEditingController();
   bool _codigoEnviado = false;
+  bool _enviando = false;
 
   static const Color azul = Color(0xFF0A7FC4);
 
@@ -27,7 +28,8 @@ class _RecoveryPasswordScreenState extends State<RecoveryPasswordScreen> {
     super.dispose();
   }
 
-  void _enviarCodigo() {
+  Future<void> _enviarCodigo() async {
+    if (_enviando) return;
     final correo = _correoController.text.trim();
 
     if (correo.isEmpty) {
@@ -37,18 +39,29 @@ class _RecoveryPasswordScreenState extends State<RecoveryPasswordScreen> {
       return;
     }
 
-    if (!UsuarioService.existeCorreo(correo)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ese correo no está registrado')),
-      );
-      return;
-    }
+    setState(() => _enviando = true);
+    try {
+      final existe = await UsuarioService.existeCorreo(correo);
+      if (!mounted) return;
 
-    final codigo = CodigoService.generar();
-    setState(() {
-      _codigoEnviado = true;
-    });
-    CodigoFlotante.mostrar(context, codigo);
+      if (!existe) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Ese correo no está registrado')),
+        );
+        return;
+      }
+
+      final codigo = CodigoService.generar();
+      setState(() => _codigoEnviado = true);
+      CodigoFlotante.mostrar(context, codigo);
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.mensaje)),
+      );
+    } finally {
+      if (mounted) setState(() => _enviando = false);
+    }
   }
 
   void _continuar() {
@@ -151,8 +164,8 @@ class _RecoveryPasswordScreenState extends State<RecoveryPasswordScreen> {
                     TextField(
                       controller: _correoController,
                       keyboardType: TextInputType.emailAddress,
+                      enabled: !_enviando,
                       onChanged: (_) {
-                        // si cambia el correo, el código anterior ya no sirve
                         CodigoService.limpiar();
                         setState(() {
                           _codigoEnviado = false;
@@ -206,9 +219,13 @@ class _RecoveryPasswordScreenState extends State<RecoveryPasswordScreen> {
                             style: TextStyle(color: Colors.grey, fontSize: 12),
                           ),
                           TextButton(
-                            onPressed: _enviarCodigo,
+                            onPressed: _enviando ? null : _enviarCodigo,
                             child: Text(
-                              _codigoEnviado ? 'Reenviar' : 'Enviar código',
+                              _enviando
+                                  ? 'Verificando...'
+                                  : (_codigoEnviado
+                                      ? 'Reenviar'
+                                      : 'Enviar código'),
                               style: const TextStyle(
                                 color: azul,
                                 fontSize: 12,
@@ -226,7 +243,7 @@ class _RecoveryPasswordScreenState extends State<RecoveryPasswordScreen> {
                       width: double.infinity,
                       height: 52,
                       child: ElevatedButton(
-                        onPressed: _continuar,
+                        onPressed: _enviando ? null : _continuar,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: azul,
                           foregroundColor: Colors.white,

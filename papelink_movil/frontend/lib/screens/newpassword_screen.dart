@@ -16,6 +16,7 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
   final TextEditingController _confirmarController = TextEditingController();
   bool _ocultarPassword = true;
   bool _ocultarConfirmar = true;
+  bool _guardando = false;
 
   static const Color azul = Color(0xFF0A7FC4);
 
@@ -26,7 +27,8 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
     super.dispose();
   }
 
-  void _restablecer() {
+  Future<void> _restablecer() async {
+    if (_guardando) return;
     final password = _passwordController.text;
     final confirmar = _confirmarController.text;
 
@@ -51,22 +53,33 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
       return;
     }
 
-    final cambiada = UsuarioService.cambiarPassword(widget.correo, password);
+    setState(() => _guardando = true);
+    try {
+      final cambiada =
+          await UsuarioService.cambiarPassword(widget.correo, password);
+      if (!mounted) return;
 
-    if (!cambiada) {
+      if (!cambiada) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Debe ser diferente a tu contraseña anterior'),
+          ),
+        );
+        return;
+      }
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Debe ser diferente a tu contraseña anterior'),
-        ),
+        const SnackBar(content: Text('Contraseña actualizada correctamente')),
       );
-      return;
+      Navigator.popUntil(context, (route) => route.isFirst);
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.mensaje)),
+      );
+    } finally {
+      if (mounted) setState(() => _guardando = false);
     }
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Contraseña actualizada correctamente')),
-    );
-    // regresa hasta el login
-    Navigator.popUntil(context, (route) => route.isFirst);
   }
 
   @override
@@ -134,7 +147,8 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
                     TextField(
                       controller: _passwordController,
                       obscureText: _ocultarPassword,
-                      onChanged: (_) => setState(() {}), // actualiza la barra
+                      enabled: !_guardando,
+                      onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
                         prefixIcon: const Icon(Icons.lock_outline),
                         hintText: 'Ingresa tu nueva contraseña',
@@ -170,6 +184,7 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
                     TextField(
                       controller: _confirmarController,
                       obscureText: _ocultarConfirmar,
+                      enabled: !_guardando,
                       decoration: InputDecoration(
                         prefixIcon: const Icon(Icons.lock_reset_outlined),
                         hintText: 'Repite tu nueva contraseña',
@@ -197,7 +212,7 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
                       width: double.infinity,
                       height: 52,
                       child: ElevatedButton(
-                        onPressed: _restablecer,
+                        onPressed: _guardando ? null : _restablecer,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: azul,
                           foregroundColor: Colors.white,
@@ -205,13 +220,22 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        child: const Text(
-                          'Restablecer contraseña',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                        child: _guardando
+                            ? const SizedBox(
+                                height: 22,
+                                width: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                'Restablecer contraseña',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                       ),
                     ),
                     const SizedBox(height: 8),
