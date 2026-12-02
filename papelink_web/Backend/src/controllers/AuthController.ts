@@ -1,10 +1,16 @@
 import { Request, Response } from 'express';
-import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET, JWT_EXPIRA } from '../config/seguridad';
 import { Usuario } from '../models/Usuario';
 import { AuthRequest } from '../middleware/auth';
-import { buscarParaLogin, buscarPorId, emailExiste, crearUsuario, actualizarTelefono } from '../repositories/UsuarioRepositories';
+import {
+    buscarParaLogin,
+    buscarPorId,
+    emailExiste,
+    crearUsuario,
+    actualizarTelefono,
+    actualizarPassword,
+} from '../repositories/UsuarioRepositories';
 import { ErrorHttp, responderError } from '../utils/errores';
 import { validarNombre, validarEmail, validarPassword, validarTelefono } from '../utils/validaciones';
 
@@ -89,6 +95,41 @@ class AuthController {
             res.status(200).json(usuarioActualizado);
         } catch (error) {
             responderError(res, error, 'Error al actualizar el perfil');
+        }
+    };
+
+    // Verifica si un correo está registrado antes de enviar el código de recuperación
+    public verificarCorreo = async (req: Request, res: Response): Promise<void> => {
+        try {
+            const email = validarEmail(req.body?.email);
+            const existe = await emailExiste(email);
+            if (!existe) {
+                throw new ErrorHttp(404, 'Ese correo no está registrado', 'EMAIL_NO_REGISTRADO');
+            }
+            res.status(200).json({ existe: true });
+        } catch (error) {
+            responderError(res, error, 'Error al verificar correo');
+        }
+    };
+
+    // Restablece la contraseña asegurando que sea diferente a la anterior
+    public cambiarPassword = async (req: Request, res: Response): Promise<void> => {
+        try {
+            const email = validarEmail(req.body?.email);
+            const nuevaPassword = validarPassword(req.body?.password);
+
+            const fila = await buscarParaLogin(email, nuevaPassword);
+            if (!fila) {
+                throw new ErrorHttp(404, 'Ese correo no está registrado', 'EMAIL_NO_REGISTRADO');
+            }
+            if (fila.password_ok) {
+                throw new ErrorHttp(400, 'Debe ser diferente a tu contraseña anterior', 'PASSWORD_IGUAL');
+            }
+
+            await actualizarPassword(email, nuevaPassword);
+            res.status(200).json({ message: 'Contraseña actualizada correctamente' });
+        } catch (error) {
+            responderError(res, error, 'Error al cambiar la contraseña');
         }
     };
 }

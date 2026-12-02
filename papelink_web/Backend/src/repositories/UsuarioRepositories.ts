@@ -50,3 +50,10 @@ export async function actualizarTelefono(id: number, telefono: string | null): P
         [telefono, id]
     );
 }
+
+export async function actualizarPassword(email: string, nuevaPassword: string): Promise<void> {
+    await pool.query(
+        'UPDATE usuarios SET password = SHA2(?, 256) WHERE email = ?',
+        [nuevaPassword, email]
+    );
+}
