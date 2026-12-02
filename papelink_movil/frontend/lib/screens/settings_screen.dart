@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/session_service.dart';
+import '../widgets/aviso_proximamente.dart';
+import 'contactos_screen.dart';
 import 'login_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -67,17 +69,31 @@ class SettingsScreen extends StatelessWidget {
                   leading: const Icon(Icons.notifications_outlined),
                   title: const Text('Notificaciones de pedidos'),
                   subtitle: const Text('Avisos cuando tu pedido esté listo'),
-                  trailing: Switch(
+                  trailing: const Switch(
                     value: false,
-                    onChanged: null, // Se conectará después
+                    onChanged: null,
+                  ),
+                  onTap: () => AvisoProximamente.mostrar(
+                    context,
+                    titulo: 'Próximamente',
+                    mensaje:
+                        'Las notificaciones en segundo plano se implementarán en una futura actualización; actualmente evaluamos las mejores herramientas para integrarlas. Por ahora puedes consultar el avance en tiempo real desde la pestaña Pedidos.',
                   ),
                 ),
                 const Divider(height: 1),
-                const ListTile(
-                  leading: Icon(Icons.support_agent_outlined),
-                  title: Text('Contacto con la papelería'),
-                  subtitle: Text('Soporte y dudas sobre reservas'),
-                  trailing: Icon(Icons.chevron_right),
+                ListTile(
+                  leading: const Icon(Icons.support_agent_outlined),
+                  title: const Text('Contacto con la papelería'),
+                  subtitle: const Text('Soporte y dudas sobre reservas'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ContactosScreen(),
+                      ),
+                    );
+                  },
                 ),
                 const Divider(height: 1),
                 ListTile(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/carrito_service.dart';
 import '../widgets/papelink_bottom_nav.dart';
 import 'home_screen.dart';
 import 'cart_screen.dart';
@@ -18,7 +19,8 @@ class MainShellScreen extends StatefulWidget {
 class _MainShellScreenState extends State<MainShellScreen> {
   late int _currentIndex;
   final GlobalKey<HomeScreenState> _homeKey = GlobalKey<HomeScreenState>();
-  final GlobalKey<PedidosScreenState> _pedidosKey = GlobalKey<PedidosScreenState>();
+  final GlobalKey<PedidosScreenState> _pedidosKey =
+      GlobalKey<PedidosScreenState>();
 
   @override
   void initState() {
@@ -50,16 +52,20 @@ class _MainShellScreenState extends State<MainShellScreen> {
         index: _currentIndex,
         children: pages,
       ),
-      bottomNavigationBar: PapelinkBottomNav(
-        currentIndex: _currentIndex,
-        onTap: (index) {
-          setState(() {
-            _currentIndex = index;
-          });
-          // Refresca stock al volver a Inicio o lista al entrar a Pedidos
-          if (index == 0) _homeKey.currentState?.cargarProductos();
-          if (index == 2) _pedidosKey.currentState?.recargar();
-        },
+      bottomNavigationBar: AnimatedBuilder(
+        animation: CarritoService.instance,
+        builder: (context, _) => PapelinkBottomNav(
+          currentIndex: _currentIndex,
+          cartCount: CarritoService.instance.totalPiezas,
+          onTap: (index) {
+            setState(() {
+              _currentIndex = index;
+            });
+            // Refresca stock al volver a Inicio o lista al entrar a Pedidos
+            if (index == 0) _homeKey.currentState?.cargarProductos();
+            if (index == 2) _pedidosKey.currentState?.recargar();
+          },
+        ),
       ),
     );
   }
