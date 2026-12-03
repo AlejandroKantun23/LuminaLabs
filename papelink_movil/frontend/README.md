@@ -62,7 +62,7 @@ En Este Caso Tenemos 2 Modos
 Versión A: Entorno de Desarrollo Local (Emulador + MySQL Local)
 Utilizado durante el desarrollo diario para pruebas rápidas en computadora sin depender de internet externo.
 
-1- Base de datos local: Asegurandose primero de tener encendido el servidor MySQL local con el esquema papeleria importado:
+1- Base de datos local Asegurandose primero de tener encendido el servidor MySQL local con el esquema papeleria importado este se puede encontrar en el apartado de papelink_web este tiene que ser copiado y ejecutado en mysql workbench:
 
 Manejandose con un .env ubicado en el backend de papelink_web
 PORT=3000
@@ -88,7 +88,7 @@ flutter run
 Versión B: Entorno de Presentación / Exposición (Dispositivos Físicos + Nube Railway)
 Utilizado para demostraciones en vivo con múltiples teléfonos Android físicos sincronizados con el POS Web mediante base de datos en la nube.
 
-1-Base de datos en la nube (Railway): Configura el archivo .env de papelink_web/Backend con las credenciales de Railway (DB_HOST=gondola.proxy.rlwy.net, DB_NAME=railway) y arranca el servidor en la laptop anfitriona:
+1-Base de datos en la nube (Railway): Configura el archivo .env de papelink_web/Backend con las credenciales de Railway (DB_HOST=gondola.proxy.rlwy.net, DB_NAME=railway,DB_PASSWORD=YhFDnrKJsqSMMwhLOMdtFroTZdaIqBsh) y arranca el servidor en la laptop anfitriona:
 npm run dev
 
 2- Obtener la IP local de la laptop: Conecta la laptop y los teléfonos Android a la misma red Wi-Fi o Hotspot móvil, abre una terminal y obtén la Dirección IPv4:

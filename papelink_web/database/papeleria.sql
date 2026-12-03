@@ -273,13 +273,3 @@ INSERT INTO productos (categoria_id,sku,nombre,descripcion,precio,stock,stock_mi
  (2,'LAP-HB02','Lápiz de grafito HB','No. 2',6.00,8,15,'750000000002'),
  (4,'MAR-12C','Marcadores de colores','Estuche de 12 piezas',68.00,0,8,'750000000003'),
  (5,'TIJ-13CM','Tijeras escolares','Punta redonda',25.00,12,6,'750000000004');
-
-
-
--- Comando Para cambios de las contraseñas de los usuario:
--- 1. Desactivar el modo seguro para esta sesión
--- SET SQL_SAFE_UPDATES = 0;
--- 2. Ejecutar tu actualización masiva
--- UPDATE usuarios SET password = SHA2('12345', 256);
--- 3. Volver a activar el modo seguro por seguridad
--- SET SQL_SAFE_UPDATES = 1;
